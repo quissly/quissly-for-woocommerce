@@ -33,7 +33,7 @@ class Quissly_Billing extends Quissly_Setup {
 	const FLASH = 'quissly_billing_flash';
 
 	/** Refund refusals a person can still look at (POST /refund-claim); others need no claim. */
-	const CLAIMABLE = array( 'used', 'too_old', 'carried_extras', 'unpaid', 'ended' );
+	const CLAIMABLE = array( 'used', 'too_old', 'carried_extras', 'unpaid', 'ended', 'review' );
 
 	/** A refund claim's length, as Quissly accepts it. */
 	const CLAIM_MIN = 10;
@@ -41,6 +41,10 @@ class Quissly_Billing extends Quissly_Setup {
 
 	/** Automatic top-up's maximum a month: one block at least, 50 at most (Quissly refuses outside). */
 	const TOPUP_MAX_BLOCKS = 50;
+
+	/** Keepz buys top-ups in blocks of 1,000 requests, 250 at most a month. */
+	const KEEPZ_BLOCK      = 1000;
+	const KEEPZ_MAX_BLOCKS = 250;
 
 	/** The maximum suggested when it is first switched on, in blocks. */
 	const TOPUP_DEFAULT_BLOCKS = 3;
@@ -100,6 +104,8 @@ class Quissly_Billing extends Quissly_Setup {
 			'auto_topup_max_usd' => isset( $_POST['auto_topup_max_usd'] ) ? (float) wp_unslash( $_POST['auto_topup_max_usd'] ) : 0.0,
 			'max_usd'            => isset( $_POST['max_usd'] ) ? (float) wp_unslash( $_POST['max_usd'] ) : 0.0,
 			'reason'             => isset( $_POST['reason'] ) ? sanitize_textarea_field( wp_unslash( $_POST['reason'] ) ) : '',
+			'pay'                => ! empty( $_POST['pay'] ),
+			'invoices'           => isset( $_POST['invoices'] ) ? absint( $_POST['invoices'] ) : null,
 		);
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
@@ -115,7 +121,7 @@ class Quissly_Billing extends Quissly_Setup {
 	 * @param string $cycle   monthly|annual (checkout).
 	 * @param string $family  qsearch|qchat (check).
 	 * @param string $key     Idempotency key (topup).
-	 * @param array  $more    auto_topup_max_usd (checkout), max_usd (auto_topup), reason (refund_claim).
+	 * @param array  $more    auto_topup_max_usd (checkout), max_usd (auto_topup), reason (refund_claim), pay (change, topup: paid on a page to open), invoices (check: how many there were before).
 	 * @return array
 	 */
 	public function manage( $op, $id, $plan_id = '', $cycle = '', $family = '', $key = '', array $more = array() ) {
@@ -133,20 +139,39 @@ class Quissly_Billing extends Quissly_Setup {
 			case 'check':
 				$subscriptions = $this->billing->subscriptions();
 				Quissly_Plan_Gate::remember( $subscriptions, time() );
-				$active        = null !== $subscriptions && isset( $this->billing->live_plans( $subscriptions )[ $family ] );
+				if ( isset( $more['invoices'] ) ) {
+					// Extra requests paid on a page: their payment is the invoice that was not there before.
+					$invoices = null !== $subscriptions ? $this->billing->invoices( 1 ) : null;
+					$active   = isset( $invoices['total'] ) && (int) $invoices['total'] > (int) $more['invoices'];
+					$message  = __( 'Payment received - your extra requests are added.', 'quissly-for-woocommerce' );
+				} else {
+					$live    = null !== $subscriptions ? $this->billing->live_plans( $subscriptions ) : array();
+					$sub     = isset( $live[ $family ]['subscription'] ) ? $live[ $family ]['subscription'] : null;
+					$active  = null !== $sub;
+					$message = __( 'Payment received - your plan is on.', 'quissly-for-woocommerce' );
+					if ( $active && '' !== $plan_id ) {
+						// A plan change: done when the plan is the new one, or is set to become it.
+						$later   = isset( $sub['pending_plan_id'] ) && $plan_id === (string) $sub['pending_plan_id'];
+						$active  = $later || $plan_id === (string) $sub['plan_id'];
+						$message = $this->change_done( array( 'kind' => $later ? 'scheduled' : 'upgraded', 'subscription' => $sub ) );
+					}
+				}
 				if ( $active ) {
-					self::flash( __( 'Payment received - your plan is on.', 'quissly-for-woocommerce' ) );
+					self::flash( $message );
 				}
 				return array( 'ok' => true, 'active' => $active );
 
 			case 'change_preview':
 				$result = $this->billing->manage( $op, $id, array( 'plan_id' => $plan_id ) );
 				return $result['ok']
-					? array( 'ok' => true, 'summary' => $this->change_summary( $result['data'] ), 'confirm' => __( 'Change plan', 'quissly-for-woocommerce' ) )
+					? array( 'ok' => true, 'summary' => $this->change_summary( $result['data'], ! empty( $more['pay'] ) ), 'confirm' => empty( $more['pay'] ) ? __( 'Change plan', 'quissly-for-woocommerce' ) : __( 'Continue to payment', 'quissly-for-woocommerce' ) )
 					: array( 'ok' => false, 'message' => $result['message'] );
 
 			case 'change':
-				$result = $this->billing->manage( $op, $id, array( 'plan_id' => $plan_id ) );
+				$result = $this->billing->manage( $op, $id, array( 'plan_id' => $plan_id ) + self::pay_links( $more ) );
+				if ( $result['ok'] && isset( $result['data']['pay_url'] ) ) {
+					return array( 'ok' => true, 'pay_url' => (string) $result['data']['pay_url'], 'check' => array( 'op' => 'check', 'family' => $family, 'plan_id' => $plan_id ) );
+				}
 				if ( $result['ok'] ) {
 					self::flash( $this->change_done( $result['data'] ) );
 				}
@@ -158,10 +183,13 @@ class Quissly_Billing extends Quissly_Setup {
 				return $result['ok']
 					? array(
 						'ok'      => true,
-						'confirm' => __( 'Buy now', 'quissly-for-woocommerce' ),
+						'confirm' => empty( $more['pay'] ) ? __( 'Buy now', 'quissly-for-woocommerce' ) : __( 'Continue to payment', 'quissly-for-woocommerce' ),
 						'summary' => sprintf(
-							/* translators: 1: number of requests, 2: price. */
-							__( '%1$s extra requests for %2$s, charged to your saved card now. They carry over to next month while the plan continues.', 'quissly-for-woocommerce' ),
+							empty( $more['pay'] )
+								/* translators: 1: number of requests, 2: price. */
+								? __( '%1$s extra requests for %2$s, charged to your saved card now. They carry over to next month while the plan continues.', 'quissly-for-woocommerce' )
+								/* translators: 1: number of requests, 2: price. */
+								: __( '%1$s extra requests for %2$s, VAT included. You pay on the page that opens. They carry over to next month while the plan continues.', 'quissly-for-woocommerce' ),
 							number_format_i18n( isset( $data['requests'] ) ? (int) $data['requests'] : 0 ),
 							$this->amount( isset( $data['charge_now'] ) ? $data['charge_now'] : 0, isset( $data['currency'] ) ? (string) $data['currency'] : 'USD' )
 						),
@@ -169,7 +197,19 @@ class Quissly_Billing extends Quissly_Setup {
 					: array( 'ok' => false, 'message' => $result['message'] );
 
 			case 'topup':
-				$result = $this->billing->manage( $op, $id, array( 'idempotency_key' => $key ) );
+				$before = null;
+				if ( ! empty( $more['pay'] ) ) {
+					// Counted before paying, so the page can tell when this payment is in.
+					$invoices = $this->billing->invoices( 1 );
+					if ( ! isset( $invoices['total'] ) ) {
+						return array( 'ok' => false, 'message' => $this->billing->message( 0, '' ) );
+					}
+					$before = (int) $invoices['total'];
+				}
+				$result = $this->billing->manage( $op, $id, array( 'idempotency_key' => $key ) + self::pay_links( $more ) );
+				if ( $result['ok'] && isset( $result['data']['pay_url'] ) ) {
+					return array( 'ok' => true, 'pay_url' => (string) $result['data']['pay_url'], 'check' => array( 'op' => 'check', 'invoices' => $before ) );
+				}
 				if ( $result['ok'] ) {
 					self::flash(
 						isset( $result['data']['kind'] ) && 'processing' === $result['data']['kind']
@@ -191,6 +231,23 @@ class Quissly_Billing extends Quissly_Setup {
 						'abort'  => __( 'The scheduled change is undone.', 'quissly-for-woocommerce' ),
 					);
 					self::flash( $done[ $op ] );
+				}
+				return $this->done( $result );
+
+			case 'pay_unpaid':
+			case 'restart':
+				// paid | declined | processing | cancelled, or PAID | FAILED | PROCESSING.
+				$result = $this->billing->manage( $op, $id );
+				$status = strtolower( isset( $result['data']['status'] ) ? (string) $result['data']['status'] : '' );
+				if ( $result['ok'] && in_array( $status, array( 'declined', 'failed' ), true ) ) {
+					return array( 'ok' => false, 'message' => __( 'The card was declined and nothing was charged. Add money to it and try again.', 'quissly-for-woocommerce' ) );
+				}
+				if ( $result['ok'] ) {
+					$done = array(
+						'paid'      => __( 'Payment received. Your plan continues.', 'quissly-for-woocommerce' ),
+						'cancelled' => __( 'The card was declined on the last attempt, so the plan has ended.', 'quissly-for-woocommerce' ),
+					);
+					self::flash( isset( $done[ $status ] ) ? $done[ $status ] : __( 'Payment is being confirmed. Reload this page in a minute.', 'quissly-for-woocommerce' ) );
 				}
 				return $this->done( $result );
 
@@ -269,13 +326,35 @@ class Quissly_Billing extends Quissly_Setup {
 	}
 
 	/**
+	 * Tell Quissly this page can open the payment page a Keepz plan answers with.
+	 *
+	 * @param array $more The action's extras.
+	 * @return array
+	 */
+	private static function pay_links( array $more ) {
+		return empty( $more['pay'] ) ? array() : array( 'pay_links' => true );
+	}
+
+	/**
 	 * What a plan change does, before it is made.
 	 *
-	 * @param array $preview {kind, charge_now, currency, effective_at}.
+	 * @param array $preview {kind, charge_now, currency, effective_at, monthly}.
+	 * @param bool  $pay     The card is entered again on the provider's page (Keepz).
 	 * @return string
 	 */
-	private function change_summary( array $preview ) {
+	private function change_summary( array $preview, $pay = false ) {
 		$kind = isset( $preview['kind'] ) ? (string) $preview['kind'] : '';
+		if ( $pay ) {
+			$currency = isset( $preview['currency'] ) ? (string) $preview['currency'] : 'USD';
+			$monthly  = $this->amount( isset( $preview['monthly'] ) ? $preview['monthly'] : 0, $currency );
+			$date     = $this->date( isset( $preview['effective_at'] ) ? (string) $preview['effective_at'] : '' );
+
+			return 'upgrade' === $kind
+				/* translators: 1: amount charged now, 2: new monthly amount, 3: date. */
+				? sprintf( __( 'You enter your card on the page that opens. %1$s is charged for the rest of this period and the new plan starts at once, then %2$s a month from %3$s. VAT is included.', 'quissly-for-woocommerce' ), $this->amount( isset( $preview['charge_now'] ) ? $preview['charge_now'] : 0, $currency ), $monthly, $date )
+				/* translators: 1: date the plan changes, 2: new monthly amount. */
+				: sprintf( __( 'You confirm your card on the page that opens; nothing is charged now. Your plan changes on %1$s and costs %2$s a month from then, VAT included.', 'quissly-for-woocommerce' ), $date, $monthly );
+		}
 		if ( 'upgrade' === $kind ) {
 			return sprintf(
 				/* translators: %s: amount charged now. */
@@ -309,6 +388,9 @@ class Quissly_Billing extends Quissly_Setup {
 				__( '%s goes back to your card.', 'quissly-for-woocommerce' ),
 				$this->amount( isset( $preview['amount'] ) ? $preview['amount'] : 0, isset( $preview['currency'] ) ? (string) $preview['currency'] : 'USD' )
 			);
+		}
+		if ( isset( $preview['reason'] ) && 'review' === $preview['reason'] ) {
+			return __( 'A person reviews refunds of this payment. Tell us what happened, and we reply within 3 business days.', 'quissly-for-woocommerce' );
 		}
 		if ( in_array( isset( $preview['reason'] ) ? (string) $preview['reason'] : '', self::CLAIMABLE, true ) ) {
 			return trim( $message . ' ' . __( 'You can still ask for a refund: tell us what happened, and a person replies within 3 business days.', 'quissly-for-woocommerce' ) );
@@ -395,6 +477,7 @@ class Quissly_Billing extends Quissly_Setup {
 				'titleTopup'    => __( 'Buy extra requests', 'quissly-for-woocommerce' ),
 				'titleCancel'   => __( 'Cancel your plan?', 'quissly-for-woocommerce' ),
 				'titlePay'      => __( 'Waiting for the payment', 'quissly-for-woocommerce' ),
+				'titlePayNow'   => __( 'Pay with your saved card', 'quissly-for-woocommerce' ),
 				'titleError'    => __( 'Something went wrong', 'quissly-for-woocommerce' ),
 				'confirmCancel' => __( 'Cancel plan', 'quissly-for-woocommerce' ),
 				'titleRefund'   => __( 'Request a refund', 'quissly-for-woocommerce' ),
@@ -428,17 +511,19 @@ class Quissly_Billing extends Quissly_Setup {
 		}
 		$currency   = isset( $plans['currency'] ) ? (string) $plans['currency'] : 'USD';
 		$trial_days = isset( $plans['trial_days'] ) ? (int) $plans['trial_days'] : 0;
-		$open       = ! empty( $plans['billing_open'] );
+		$terms      = Quissly_Store_Billing::terms( $plans, $subscriptions );
+		$open       = $terms['open'];
 		$eligible   = isset( $subscriptions['trial_eligible'] ) && is_array( $subscriptions['trial_eligible'] ) ? $subscriptions['trial_eligible'] : array();
 
 		$cards    = array();
 		$discount = 0;
 		foreach ( $plans['plans'] as $plan ) {
-			$card = $this->card( $plan, $currency, $trial_days, $open, $eligible );
-			$cards[ (string) $plan['id'] ] = $card + $this->card_words( $plan, $card, $trial_days, $eligible, $currency ) + array( 'raw' => $plan );
+			$card = $this->card( $plan, $currency, $trial_days, $open, $eligible, $terms['vat'] );
+			$cards[ (string) $plan['id'] ] = $card + $this->card_words( $plan, $card, $trial_days, $eligible, $currency, $terms ) + array( 'raw' => $plan );
 			$discount = max( $discount, isset( $plan['annual_discount_pct'] ) ? (int) $plan['annual_discount_pct'] : 0 );
 		}
-		$live = $this->billing->live_plans( $subscriptions );
+		$live   = $this->billing->live_plans( $subscriptions );
+		$unpaid = self::may_be_unpaid( $subscriptions ) ? $this->billing->unpaid() : array();
 
 		$families = array();
 		$meters   = array();
@@ -459,11 +544,12 @@ class Quissly_Billing extends Quissly_Setup {
 					return $a['sort'] <=> $b['sort'];
 				}
 			);
-			$plan                = isset( $live[ $family ] ) ? $this->live_plan( $live[ $family ], $cards, $currency ) : null;
+			$plan                = isset( $live[ $family ] ) ? $this->live_plan( $live[ $family ], $cards, $currency, $terms, $unpaid ) : null;
 			$families[ $family ] = array(
 				'label' => 'qchat' === $family ? __( 'Chat', 'quissly-for-woocommerce' ) : __( 'Search', 'quissly-for-woocommerce' ),
 				'cards' => $family_cards,
 				'plan'  => $plan,
+				'ended' => null === $plan ? $this->ended_banners( $family, $cards, $unpaid ) : array(),
 			);
 			if ( null === $plan ) {
 				continue;
@@ -483,13 +569,81 @@ class Quissly_Billing extends Quissly_Setup {
 
 		return array(
 			'billing_open' => $open,
-			'discount_pct' => $discount,
+			'annual'       => $terms['annual'],
+			'provider'     => $terms['provider'],
+			'unseated'     => ! empty( $subscriptions['unseatable_orders'] ),
+			'discount_pct' => $terms['annual'] ? $discount : 0,
 			'families'     => $families,
 			'meters'       => $meters,
 			'window'       => $this->window( $windows ),
 			'extras'       => $extras,
 			'invoices'     => $this->invoices(),
 		);
+	}
+
+	/**
+	 * Whether a Keepz plan may have an unpaid month, worth a second question to Quissly.
+	 *
+	 * @param array $subscriptions What subscriptions() answered.
+	 * @return bool
+	 */
+	private static function may_be_unpaid( array $subscriptions ) {
+		foreach ( $subscriptions['subscriptions'] as $row ) {
+			$sub = isset( $row['subscription'] ) ? $row['subscription'] : array();
+			if ( isset( $sub['channel'], $sub['status'] ) && 'keepz' === $sub['channel'] && in_array( $sub['status'], array( 'past_due', 'cancelled' ), true ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * For a product with no plan: the plan that ended because its month was not paid, which
+	 * can go on with the card it had.
+	 *
+	 * @param string $family qsearch|qchat.
+	 * @param array  $cards  Plan cards keyed by plan id.
+	 * @param array  $unpaid What unpaid() answered.
+	 * @return array Banners.
+	 */
+	private function ended_banners( $family, array $cards, array $unpaid ) {
+		foreach ( $unpaid as $id => $item ) {
+			$plan_id = isset( $item['plan_id'] ) ? (string) $item['plan_id'] : '';
+			if ( 'cancelled' !== $item['state'] || empty( $item['card_usable'] ) || ! isset( $cards[ $plan_id ] ) || $family !== $cards[ $plan_id ]['family'] ) {
+				continue;
+			}
+			return array(
+				array(
+					'tone'    => 'critical',
+					'id'      => $id,
+					'op'      => 'restart',
+					'action'  => __( 'Continue this plan', 'quissly-for-woocommerce' ),
+					/* translators: %s: plan name. */
+					'text'    => sprintf( __( 'Your %s plan ended because its payment failed. Continue it with the same card, or choose a plan.', 'quissly-for-woocommerce' ), $cards[ $plan_id ]['name'] ),
+					'summary' => $this->saved_card_charge( $item ),
+				),
+			);
+		}
+
+		return array();
+	}
+
+	/**
+	 * What paying an unpaid month charges, and which card.
+	 *
+	 * @param array $item One of unpaid()'s.
+	 * @return string
+	 */
+	private function saved_card_charge( array $item ) {
+		$amount = $this->amount( isset( $item['amount'] ) ? $item['amount'] : 0, isset( $item['currency'] ) ? (string) $item['currency'] : 'USD' );
+		$last4  = isset( $item['card_last4'] ) ? (string) $item['card_last4'] : '';
+
+		return '' !== $last4
+			/* translators: 1: amount, 2: last four digits of the card. */
+			? sprintf( __( '%1$s is charged now to your card ending in %2$s, VAT included.', 'quissly-for-woocommerce' ), $amount, $last4 )
+			/* translators: %s: amount. */
+			: sprintf( __( '%s is charged now to your saved card, VAT included.', 'quissly-for-woocommerce' ), $amount );
 	}
 
 	/**
@@ -501,9 +655,10 @@ class Quissly_Billing extends Quissly_Setup {
 	 * @param int    $trial_days Trial length.
 	 * @param array  $eligible   Per-family trial eligibility.
 	 * @param string $currency   Currency code.
+	 * @param array  $terms      How the store buys (Quissly_Store_Billing::terms()).
 	 * @return array
 	 */
-	private function card_words( array $plan, array $card, $trial_days, array $eligible, $currency ) {
+	private function card_words( array $plan, array $card, $trial_days, array $eligible, $currency, array $terms ) {
 		$family   = (string) $plan['family'];
 		$free     = $card['free'];
 		$quota    = isset( $plan['quotas'][0] ) ? $plan['quotas'][0] : array();
@@ -533,7 +688,10 @@ class Quissly_Billing extends Quissly_Setup {
 		$free_note = __( 'Free forever - no card required', 'quissly-for-woocommerce' );
 
 		return array(
-			'note_month' => $free ? $free_note : __( 'Billed monthly', 'quissly-for-woocommerce' ),
+			'note_month' => $free ? $free_note : ( '' !== $terms['vat']
+				/* translators: %s: VAT percentage. */
+				? sprintf( __( 'Billed monthly, plus %s%% VAT', 'quissly-for-woocommerce' ), $terms['vat'] )
+				: __( 'Billed monthly', 'quissly-for-woocommerce' ) ),
 			'note_year'  => $free
 				? $free_note
 				/* translators: 1: monthly price, 2: yearly saving. */
@@ -543,7 +701,7 @@ class Quissly_Billing extends Quissly_Setup {
 				? sprintf( __( '%d-day free trial', 'quissly-for-woocommerce' ), $trial_days )
 				: '',
 			'feats'      => $feats,
-			'topup'      => $free ? null : $this->topup( $extra, $family, $currency ),
+			'topup'      => $free ? null : $this->topup( $extra, $family, $currency, null, 'keepz' === $terms['provider'] ),
 		);
 	}
 
@@ -554,24 +712,40 @@ class Quissly_Billing extends Quissly_Setup {
 	 * @param string     $family   qsearch|qchat.
 	 * @param string     $currency Currency code.
 	 * @param float|null $current  The live plan's maximum, when it is on.
+	 * @param bool       $keepz    Bought through Keepz, in its own block size and VAT on top.
 	 * @return array|null {min, max, default, min_text, max_text, rate, hint}
 	 */
-	private function topup( $extra, $family, $currency, $current = null ) {
-		$price = is_array( $extra ) && isset( $extra['price'] ) ? (float) $extra['price'] : 0.0;
+	private function topup( $extra, $family, $currency, $current = null, $keepz = false ) {
+		$price   = is_array( $extra ) && isset( $extra['price'] ) ? (float) $extra['price'] : 0.0;
+		$default = $price * self::TOPUP_DEFAULT_BLOCKS;
+		$size    = isset( $extra['requests'] ) ? (int) $extra['requests'] : 0;
+		$blocks  = self::TOPUP_MAX_BLOCKS;
+		if ( $keepz ) {
+			$price  = round( ( isset( $extra['rate'] ) ? (float) $extra['rate'] : 0.0 ) * self::KEEPZ_BLOCK, 2 );
+			$size   = self::KEEPZ_BLOCK;
+			$blocks = self::KEEPZ_MAX_BLOCKS;
+		}
 		if ( $price <= 0 ) {
 			return null;
 		}
-		$max = $price * self::TOPUP_MAX_BLOCKS;
+		$max = $price * $blocks;
 
 		return array(
 			'min'      => self::number( $price ),
 			'max'      => self::number( $max ),
-			'default'  => self::number( null !== $current ? (float) $current : $price * self::TOPUP_DEFAULT_BLOCKS ),
+			'default'  => self::number( null !== $current ? (float) $current : $default ),
 			'min_text' => $this->money( $price, $currency ),
 			'max_text' => $this->money( $max, $currency ),
 			'rate'     => $this->rate( $extra, $family, $currency ),
-			/* translators: 1: number of requests in a block, 2: block price. */
-			'hint'     => sprintf( __( 'One block of %1$s requests (%2$s) at a time, up to this much a month.', 'quissly-for-woocommerce' ), number_format_i18n( isset( $extra['requests'] ) ? (int) $extra['requests'] : 0 ), $this->money( $price, $currency ) ),
+			'hint'     => sprintf(
+				$keepz
+					/* translators: 1: number of requests in a block, 2: block price. */
+					? __( 'One block of %1$s requests (%2$s plus VAT) at a time, up to this much a month before VAT.', 'quissly-for-woocommerce' )
+					/* translators: 1: number of requests in a block, 2: block price. */
+					: __( 'One block of %1$s requests (%2$s) at a time, up to this much a month.', 'quissly-for-woocommerce' ),
+				number_format_i18n( $size ),
+				$this->money( $price, $currency )
+			),
 		);
 	}
 
@@ -616,16 +790,23 @@ class Quissly_Billing extends Quissly_Setup {
 	 * @param array  $row      {subscription, plan} from GET /subscriptions.
 	 * @param array  $cards    Plan cards keyed by plan id.
 	 * @param string $currency Currency code.
+	 * @param array  $terms    How the store buys (Quissly_Store_Billing::terms()).
+	 * @param array  $unpaid   What unpaid() answered.
 	 * @return array
 	 */
-	private function live_plan( array $row, array $cards, $currency ) {
+	private function live_plan( array $row, array $cards, $currency, array $terms, array $unpaid ) {
 		$sub        = $row['subscription'];
 		$plan_id    = isset( $sub['plan_id'] ) ? (string) $sub['plan_id'] : '';
 		$card       = isset( $cards[ $plan_id ] ) ? $cards[ $plan_id ] : null;
 		$status     = isset( $sub['status'] ) ? (string) $sub['status'] : '';
-		$paddle     = isset( $sub['channel'] ) && 'paddle' === $sub['channel'];
+		$channel    = isset( $sub['channel'] ) ? (string) $sub['channel'] : '';
+		$paddle     = 'paddle' === $channel;
 		$annual     = isset( $sub['billing_cycle'] ) && 'annual' === $sub['billing_cycle'];
 		$free       = null !== $card && $card['free'];
+		// Keepz sells a subscription (its own channel) or, where those are off, one month at a time
+		// ('direct', which is also the free plan and a plan Quissly gave).
+		$one_month  = 'direct' === $channel && 'keepz' === $terms['provider'] && null !== $card && ! $free && empty( $sub['admin_granted'] );
+		$keepz      = 'keepz' === $channel || $one_month;
 		$period_end = isset( $sub['current_period_end'] ) ? (string) $sub['current_period_end'] : '';
 		$ends       = $this->date( $period_end );
 		$cancelling = ! empty( $sub['cancel_after_period_end'] );
@@ -643,6 +824,10 @@ class Quissly_Billing extends Quissly_Setup {
 		} elseif ( null !== $card ) {
 			/* translators: %s: price. */
 			$meta[] = $annual ? sprintf( __( '%s / year', 'quissly-for-woocommerce' ), $card['annual_total'] ) : sprintf( __( '%s / month', 'quissly-for-woocommerce' ), $card['monthly'] );
+			if ( $keepz && '' !== $terms['vat'] ) {
+				/* translators: %s: VAT percentage. */
+				$meta[] = sprintf( __( 'plus %s%% VAT', 'quissly-for-woocommerce' ), $terms['vat'] );
+			}
 		}
 		if ( $auto_on ) {
 			/* translators: %s: monthly maximum. */
@@ -663,16 +848,22 @@ class Quissly_Billing extends Quissly_Setup {
 			/* translators: %s: date the trial ends. */
 			$banners[] = array( 'tone' => 'info', 'text' => sprintf( __( 'You are in a free trial. Charges begin when it ends, on %s.', 'quissly-for-woocommerce' ), $ends ) );
 		}
-		if ( 'past_due' === $status ) {
+		if ( 'past_due' === $status && $keepz ) {
+			$banners[] = $this->unpaid_banner( isset( $unpaid[ $id ] ) ? $unpaid[ $id ] : null );
+		} elseif ( 'past_due' === $status ) {
 			$banners[] = array( 'tone' => 'critical', 'text' => __( 'Your last payment failed. Update your card to keep the plan.', 'quissly-for-woocommerce' ), 'op' => 'payment_method', 'action' => __( 'Update card', 'quissly-for-woocommerce' ) );
 		}
 		if ( $cancelling ) {
-			/* translators: %s: date the plan ends. */
-			$banners[] = array( 'tone' => 'warning', 'text' => sprintf( __( 'Your plan ends on %s. Nothing more is charged.', 'quissly-for-woocommerce' ), $ends ), 'op' => 'resume', 'action' => __( 'Keep my plan', 'quissly-for-woocommerce' ) );
+			// Keepz ends a subscription for good, so there is no cancel to undo.
+			$banners[] = $keepz
+				/* translators: %s: date the plan ends. */
+				? array( 'tone' => 'warning', 'text' => sprintf( __( 'Your plan ends on %s. Nothing more is charged. You can choose a plan again after that.', 'quissly-for-woocommerce' ), $ends ) )
+				/* translators: %s: date the plan ends. */
+				: array( 'tone' => 'warning', 'text' => sprintf( __( 'Your plan ends on %s. Nothing more is charged.', 'quissly-for-woocommerce' ), $ends ), 'op' => 'resume', 'action' => __( 'Keep my plan', 'quissly-for-woocommerce' ) );
 		}
 		if ( null !== $pending ) {
 			/* translators: 1: new plan name, 2: date. */
-			$banners[] = array( 'tone' => 'info', 'text' => sprintf( __( 'Your plan changes to %1$s on %2$s. You keep your current plan until then.', 'quissly-for-woocommerce' ), $pending['name'], $ends ), 'op' => 'abort', 'action' => __( 'Undo the change', 'quissly-for-woocommerce' ) );
+			$banners[] = array( 'tone' => 'info', 'text' => sprintf( __( 'Your plan changes to %1$s on %2$s. You keep your current plan until then.', 'quissly-for-woocommerce' ), $pending['name'], $ends ) ) + ( $keepz ? array() : array( 'op' => 'abort', 'action' => __( 'Undo the change', 'quissly-for-woocommerce' ) ) );
 		}
 		$promo = isset( $sub['promo_code'] ) ? (string) $sub['promo_code'] : '';
 		if ( '' !== $promo && isset( $sub['promo_discount_amount'] ) ) {
@@ -696,21 +887,25 @@ class Quissly_Billing extends Quissly_Setup {
 			'meta'             => implode( ' · ', $meta ),
 			'banners'          => $banners,
 			'period_end'       => $period_end,
-			'can_change'       => $paddle && null === $pending && ! $cancelling && 'past_due' !== $status,
-			'can_upgrade_free' => ! $paddle,
-			'can_cancel'       => $paddle && ! $cancelling,
+			'pays_on_page'     => $keepz,
+			'cancel_summary'   => $keepz
+				? __( 'Your plan stays until the end of the paid month, then ends. Nothing is refunded, and this cannot be undone; you can choose a plan again after that.', 'quissly-for-woocommerce' )
+				: __( 'Your plan stays until the end of the paid period, then ends. Nothing is refunded, and you can keep it any time before then.', 'quissly-for-woocommerce' ),
+			'can_change'       => ( $paddle || 'keepz' === $channel ) && null === $pending && ! $cancelling && 'past_due' !== $status,
+			'can_upgrade_free' => ! $paddle && ! $keepz,
+			'can_cancel'       => ( $paddle || $keepz ) && ! $cancelling,
 			'can_card'         => $paddle,
-			'can_topup'        => $paddle && is_array( $extra ) && 'active' === $status,
-			// Quissly allows it on a trial, active or past-due plan; never bought for one set to cancel.
-			'can_auto_topup'   => $paddle && is_array( $extra ) && in_array( $status, array( 'trial', 'active', 'past_due' ), true ) && ! $cancelling,
+			'can_topup'        => ( $paddle || $keepz ) && is_array( $extra ) && 'active' === $status,
+			// On a trial, active or past-due plan (Keepz: active only); never bought for one set to cancel.
+			'can_auto_topup'   => ( $paddle || ( $keepz && 'active' === $status ) ) && is_array( $extra ) && in_array( $status, array( 'trial', 'active', 'past_due' ), true ) && ! $cancelling,
 			'auto_topup'       => array(
 				'on'    => $auto_on,
 				'label' => $auto_on
 					/* translators: %s: monthly maximum. */
 					? sprintf( __( 'Automatic top-up: up to %s a month.', 'quissly-for-woocommerce' ), $this->money( $budget, $currency ) )
 					: __( 'Automatic top-up is off.', 'quissly-for-woocommerce' ),
-			) + (array) $this->topup( $extra, $family, $currency, $auto_on ? $budget : null ),
-			'can_refund'       => $paddle && in_array( $status, array( 'active', 'past_due' ), true ),
+			) + (array) $this->topup( $extra, $family, $currency, $auto_on ? $budget : null, $keepz ),
+			'can_refund'       => ( $paddle || $keepz ) && in_array( $status, array( 'active', 'past_due' ), true ),
 			'extra'            => is_array( $extra ) ? array(
 				'price'    => $this->money( (float) $extra['price'], $currency ),
 				'requests' => number_format_i18n( (int) $extra['requests'] ),
@@ -718,6 +913,37 @@ class Quissly_Billing extends Quissly_Setup {
 				'label'    => sprintf( __( 'Buy %1$s more for %2$s', 'quissly-for-woocommerce' ), number_format_i18n( (int) $extra['requests'] ), $this->money( (float) $extra['price'], $currency ) ),
 			) : null,
 		);
+	}
+
+	/**
+	 * A Keepz month the card did not pay: how much, when it is tried again, and paying it now.
+	 *
+	 * @param array|null $item One of unpaid()'s, or null when it could not be read.
+	 * @return array Banner.
+	 */
+	private function unpaid_banner( $item ) {
+		if ( null === $item ) {
+			return array( 'tone' => 'critical', 'text' => __( 'Your last payment failed. Reload this page in a minute to pay it.', 'quissly-for-woocommerce' ) );
+		}
+		$next = $this->date( isset( $item['next_attempt_at'] ) ? (string) $item['next_attempt_at'] : '' );
+		/* translators: %s: amount. */
+		$text = sprintf( __( 'This month\'s payment of %s failed.', 'quissly-for-woocommerce' ), $this->amount( isset( $item['amount'] ) ? $item['amount'] : 0, isset( $item['currency'] ) ? (string) $item['currency'] : 'USD' ) );
+		if ( '' !== $next ) {
+			$text .= ' ' . sprintf(
+				empty( $item['last_warning'] )
+					/* translators: %s: date. */
+					? __( 'Your card is tried again on %s.', 'quissly-for-woocommerce' )
+					/* translators: %s: date. */
+					: __( 'Your card is tried for the last time on %s; if that fails, the plan ends.', 'quissly-for-woocommerce' ),
+				$next
+			);
+		}
+		$banner = array( 'tone' => 'critical', 'text' => $text );
+		if ( ! empty( $item['card_usable'] ) && ( ! isset( $item['attempts_left'] ) || $item['attempts_left'] > 0 ) ) {
+			$banner += array( 'op' => 'pay_unpaid', 'action' => __( 'Pay now', 'quissly-for-woocommerce' ), 'summary' => $this->saved_card_charge( $item ) );
+		}
+
+		return $banner;
 	}
 
 	/**
@@ -804,14 +1030,19 @@ class Quissly_Billing extends Quissly_Setup {
 		$rows = array();
 		foreach ( $list['invoices'] as $invoice ) {
 			$issued = isset( $invoice['issued_at'] ) ? (string) $invoice['issued_at'] : ( isset( $invoice['period_start'] ) ? (string) $invoice['period_start'] : '' );
-			$rows[] = array(
+			// A payment through Keepz has our own invoice page; its VAT is kept beside the price.
+			$charged = isset( $invoice['amount_charged'] ) ? (float) $invoice['amount_charged'] : 0.0;
+			$channel = isset( $invoice['channel'] ) ? (string) $invoice['channel'] : '';
+			$keepz   = in_array( $channel, array( 'keepz', 'direct' ), true ) && 0.0 !== $charged;
+			$rows[]  = array(
 				'id'     => isset( $invoice['id'] ) ? (string) $invoice['id'] : '',
 				'date'   => $this->date( $issued ),
 				/* translators: 1: period start, 2: period end. */
 				'period' => sprintf( __( '%1$s - %2$s', 'quissly-for-woocommerce' ), $this->date( isset( $invoice['period_start'] ) ? (string) $invoice['period_start'] : '' ), $this->date( isset( $invoice['period_end'] ) ? (string) $invoice['period_end'] : '' ) ),
-				'amount' => $this->money( isset( $invoice['amount_charged'] ) ? (float) $invoice['amount_charged'] : 0.0, isset( $invoice['currency'] ) ? (string) $invoice['currency'] : 'USD' ),
+				'amount' => $this->money( $charged + ( $keepz && isset( $invoice['tax_amount'] ) ? (float) $invoice['tax_amount'] : 0.0 ), isset( $invoice['currency'] ) ? (string) $invoice['currency'] : 'USD' ),
 				'status' => ucfirst( str_replace( '_', ' ', isset( $invoice['status'] ) ? (string) $invoice['status'] : '' ) ),
-				'pdf'    => isset( $invoice['channel'] ) && 'paddle' === $invoice['channel'],
+				'pdf'    => 'paddle' === $channel || $keepz,
+				'open'   => $keepz ? __( 'View', 'quissly-for-woocommerce' ) : __( 'PDF', 'quissly-for-woocommerce' ),
 			);
 		}
 

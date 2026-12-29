@@ -32,6 +32,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 					</div>
 				<?php endif; ?>
 
+				<?php if ( $view['unseated'] ) : ?>
+					<div class="q-banner q-banner--critical">
+						<?php esc_html_e( 'We received a payment that could not be turned into a plan. Contact Quissly support: we will put it right or return the money.', 'quissly-for-woocommerce' ); ?>
+					</div>
+				<?php endif; ?>
+
 				<?php foreach ( $view['families'] as $family => $item ) : ?>
 					<?php $plan = $item['plan']; ?>
 					<section class="q-section" data-q-family="<?php echo esc_attr( $family ); ?>">
@@ -62,11 +68,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 							<?php endif; ?>
 						</div>
 
-						<?php foreach ( null !== $plan ? $plan['banners'] : array() as $banner ) : ?>
+						<?php foreach ( null !== $plan ? $plan['banners'] : $item['ended'] as $banner ) : ?>
 							<div class="q-banner q-banner--<?php echo esc_attr( $banner['tone'] ); ?>">
 								<span><?php echo esc_html( $banner['text'] ); ?></span>
 								<?php if ( ! empty( $banner['op'] ) ) : ?>
-									<button type="button" class="q-button" data-q-op="<?php echo esc_attr( $banner['op'] ); ?>" data-id="<?php echo esc_attr( $plan['id'] ); ?>">
+									<button type="button" class="q-button" data-q-op="<?php echo esc_attr( $banner['op'] ); ?>" data-id="<?php echo esc_attr( isset( $banner['id'] ) ? $banner['id'] : $plan['id'] ); ?>" data-summary="<?php echo esc_attr( isset( $banner['summary'] ) ? $banner['summary'] : '' ); ?>">
 										<?php echo esc_html( $banner['action'] ); ?>
 									</button>
 								<?php endif; ?>
@@ -90,7 +96,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 							<?php if ( null !== $plan && $plan['can_cancel'] ) : ?>
 								<button type="button" class="q-button q-button--tertiary q-button--critical" data-q-op="cancel_confirm"
 										data-id="<?php echo esc_attr( $plan['id'] ); ?>"
-										data-summary="<?php esc_attr_e( 'Your plan stays until the end of the paid period, then ends. Nothing is refunded, and you can keep it any time before then.', 'quissly-for-woocommerce' ); ?>">
+										data-summary="<?php echo esc_attr( $plan['cancel_summary'] ); ?>">
 									<?php esc_html_e( 'Cancel subscription', 'quissly-for-woocommerce' ); ?>
 								</button>
 							<?php endif; ?>
@@ -116,8 +122,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 						?>
 						<div class="q-stack q-stack--block q-stack--large" data-q-picker
 							data-sub="<?php echo esc_attr( $changing ? $plan['id'] : '' ); ?>"
+							data-pay="<?php echo $changing && $plan['pays_on_page'] ? '1' : '0'; ?>"
 							data-current="<?php echo esc_attr( null !== $plan ? $plan['plan_id'] : '' ); ?>" hidden>
-							<?php if ( ! $changing ) : ?>
+							<?php if ( ! $changing && $view['annual'] ) : ?>
 								<div class="q-stack">
 									<div class="q-seg" role="radiogroup" aria-label="<?php esc_attr_e( 'Billing cadence', 'quissly-for-woocommerce' ); ?>">
 										<button type="button" class="q-seg__btn" role="radio" aria-checked="true" data-q-cycle="monthly"><?php esc_html_e( 'Monthly', 'quissly-for-woocommerce' ); ?></button>
@@ -261,7 +268,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 							<?php endforeach; ?>
 						</div>
 						<p class="q-text-quiet">
-							<?php esc_html_e( 'Extra requests are bought in blocks and charged to your card at once. They carry over to next month while your plan continues.', 'quissly-for-woocommerce' ); ?>
+							<?php
+							if ( array_filter( array_column( array_column( $view['extras'], 'plan' ), 'pays_on_page' ) ) ) {
+								esc_html_e( 'Extra requests are bought in blocks and paid on the page that opens. They carry over to next month while your plan continues.', 'quissly-for-woocommerce' );
+							} else {
+								esc_html_e( 'Extra requests are bought in blocks and charged to your card at once. They carry over to next month while your plan continues.', 'quissly-for-woocommerce' );
+							}
+							?>
 						</p>
 						<?php
 						$buyable = array_filter(
@@ -310,7 +323,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 							<div class="q-divider"></div>
 							<div class="q-stack">
 								<?php foreach ( $buyable as $extra ) : ?>
-									<button type="button" class="q-button" data-q-op="topup_preview" data-id="<?php echo esc_attr( $extra['plan']['id'] ); ?>">
+									<button type="button" class="q-button" data-q-op="topup_preview" data-id="<?php echo esc_attr( $extra['plan']['id'] ); ?>" data-pay="<?php echo $extra['plan']['pays_on_page'] ? '1' : '0'; ?>">
 										<?php
 										/* translators: 1: QSearch or QChat, 2: "Buy 5,000 more for $10". */
 										echo esc_html( count( $buyable ) > 1 ? sprintf( __( '%1$s: %2$s', 'quissly-for-woocommerce' ), $extra['label'], $extra['plan']['extra']['label'] ) : $extra['plan']['extra']['label'] );
@@ -342,7 +355,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 									</div>
 									<?php if ( $invoice['pdf'] ) : ?>
 										<div class="q-list__aside">
-											<button type="button" class="q-button" data-q-op="invoice_pdf" data-id="<?php echo esc_attr( $invoice['id'] ); ?>"><?php esc_html_e( 'PDF', 'quissly-for-woocommerce' ); ?></button>
+											<button type="button" class="q-button" data-q-op="invoice_pdf" data-id="<?php echo esc_attr( $invoice['id'] ); ?>"><?php echo esc_html( $invoice['open'] ); ?></button>
 										</div>
 									<?php endif; ?>
 								</div>
@@ -355,14 +368,20 @@ if ( ! defined( 'ABSPATH' ) ) {
 				$paid = array_filter(
 					array_column( $view['families'], 'plan' ),
 					static function ( $p ) {
-						return $p && $p['can_card'];
+						return $p && ( $p['can_card'] || $p['pays_on_page'] );
 					}
 				);
 				?>
 				<section class="q-section">
 					<h2 class="q-section__heading"><?php esc_html_e( 'Payment method', 'quissly-for-woocommerce' ); ?></h2>
 					<p class="q-text-quiet">
-						<?php esc_html_e( 'Payments are processed by Paddle, Quissly\'s merchant of record. Your card is never stored here.', 'quissly-for-woocommerce' ); ?>
+						<?php
+						if ( 'keepz' === $view['provider'] ) {
+							esc_html_e( 'Payments are processed by Keepz. Your card is never stored here.', 'quissly-for-woocommerce' );
+						} else {
+							esc_html_e( 'Payments are processed by Paddle, Quissly\'s merchant of record. Your card is never stored here.', 'quissly-for-woocommerce' );
+						}
+						?>
 					</p>
 					<?php if ( array() !== $paid ) : ?>
 						<div class="q-list" role="list">
@@ -370,11 +389,21 @@ if ( ! defined( 'ABSPATH' ) ) {
 								<div class="q-list__row" role="listitem">
 									<div class="q-list__main">
 										<span class="q-list__label"><?php echo esc_html( $paid_plan['name'] ); ?></span>
-										<span class="q-list__note"><?php esc_html_e( 'Card on file with Paddle', 'quissly-for-woocommerce' ); ?></span>
+										<span class="q-list__note">
+											<?php
+											if ( $paid_plan['can_card'] ) {
+												esc_html_e( 'Card on file with Paddle', 'quissly-for-woocommerce' );
+											} else {
+												esc_html_e( 'Paid by card through Keepz. To use another card, cancel the plan and choose it again when the paid month ends.', 'quissly-for-woocommerce' );
+											}
+											?>
+										</span>
 									</div>
-									<div class="q-list__aside">
-										<button type="button" class="q-button" data-q-op="payment_method" data-id="<?php echo esc_attr( $paid_plan['id'] ); ?>"><?php esc_html_e( 'Update card', 'quissly-for-woocommerce' ); ?></button>
-									</div>
+									<?php if ( $paid_plan['can_card'] ) : ?>
+										<div class="q-list__aside">
+											<button type="button" class="q-button" data-q-op="payment_method" data-id="<?php echo esc_attr( $paid_plan['id'] ); ?>"><?php esc_html_e( 'Update card', 'quissly-for-woocommerce' ); ?></button>
+										</div>
+									<?php endif; ?>
 								</div>
 							<?php endforeach; ?>
 						</div>

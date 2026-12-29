@@ -162,6 +162,7 @@ $quissly_store_name = Quissly_Setup_Input::suggestName( Quissly_Wizard::store_di
 				</div>
 				<?php if ( null !== $plans && null === $plans['current'] ) : ?>
 					<div class="q-plan-head__controls">
+						<?php if ( $plans['annual'] ) : ?>
 						<div class="q-cadence" role="radiogroup" aria-label="<?php esc_attr_e( 'Billing', 'quissly-for-woocommerce' ); ?>">
 							<button type="button" role="radio" data-q-cadence="monthly" aria-checked="true">
 								<strong><?php esc_html_e( 'Monthly', 'quissly-for-woocommerce' ); ?></strong>
@@ -172,7 +173,8 @@ $quissly_store_name = Quissly_Setup_Input::suggestName( Quissly_Wizard::store_di
 								<small data-q-saving></small>
 							</button>
 						</div>
-						<?php /* How a paid plan is paid: an invoice (the default - no payment page) or a card on Paddle's checkout. */ ?>
+						<?php endif; ?>
+						<?php /* How a paid plan is paid: an invoice (the default - no payment page) or a card on the payment provider's page. */ ?>
 						<div class="q-pay-method">
 							<label for="q-pay-method"><?php esc_html_e( 'Payment', 'quissly-for-woocommerce' ); ?></label>
 							<select id="q-pay-method" data-q-pay-method>
@@ -255,6 +257,9 @@ $quissly_store_name = Quissly_Setup_Input::suggestName( Quissly_Wizard::store_di
 											array( __( 'Billed yearly', 'quissly-for-woocommerce' ), 'annual_total' ),
 											array( __( 'Free trial', 'quissly-for-woocommerce' ), 'trial_label' ),
 										);
+										if ( ! $plans['annual'] ) {
+											unset( $quissly_compare_rows[2] );
+										}
 										?>
 										<?php foreach ( $quissly_compare_rows as $quissly_compare ) : ?>
 											<tr>

@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.2
-Stable tag: 1.0.27
+Stable tag: 1.0.28
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -85,7 +85,7 @@ The Quissly menu also has:
 
 * Dashboard - whether Quissly answers your store's search, the catalog sync, which features are on, and the sync log (which also says when the plugin updated, or why an update could not arrive).
 * Quissly Admin Panel - Quissly's own console, signed in for you.
-* Billing - your plans and this month's usage, invoices, plan changes, extra requests, automatic top-up, cancelling and refunds. Every charge is shown before you confirm it; payments go through Paddle, never through WooCommerce.
+* Billing - your plans and this month's usage, invoices, plan changes, extra requests, automatic top-up, cancelling and refunds. Every charge is shown before you confirm it; payments go through Quissly's payment provider, never through WooCommerce.
 
 == Updates ==
 
@@ -114,6 +114,9 @@ When a shopper uses your theme's filters (category, price, attributes), WooComme
 Switch Search off in Quissly > Configuration > Features: WooCommerce's own search answers at once and nothing is lost. Deactivating the plugin does the same.
 
 == Changelog ==
+
+= 1.0.28 =
+* Billing and Quissly Setup work with Keepz as well as Paddle, whichever your store pays through: monthly plans with the VAT shown, plan changes and extra requests paid on Keepz's page, and an unpaid month you can pay from Billing.
 
 = 1.0.27 =
 * Quissly Setup's last step reloads itself when the site's own security (Cloudflare, a hosting firewall) refuses its status checks, and says so if that keeps happening; it also checks at once when you come back to its tab.

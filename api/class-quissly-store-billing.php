@@ -47,6 +47,43 @@ class Quissly_Store_Billing {
 	}
 
 	/**
+	 * How this store buys, from the two answers above. A backend older than Keepz sends none of
+	 * the store's own fields: that is Paddle, monthly or yearly.
+	 *
+	 * @param array      $plans         What plans() answered.
+	 * @param array|null $subscriptions What subscriptions() answered.
+	 * @return array{provider:string,open:bool,annual:bool,vat:string} vat: the percent Keepz adds to every price, '' for none.
+	 */
+	public static function terms( array $plans, $subscriptions ) {
+		$own = is_array( $subscriptions ) ? $subscriptions : array();
+		$vat = isset( $own['vat_rate'] ) ? (float) $own['vat_rate'] * 100 : 0.0;
+
+		return array(
+			'provider' => isset( $own['provider'] ) ? (string) $own['provider'] : 'paddle',
+			'open'     => ! empty( isset( $own['billing_open'] ) ? $own['billing_open'] : ( isset( $plans['billing_open'] ) ? $plans['billing_open'] : false ) ),
+			'annual'   => ! isset( $own['billing_cycles'] ) || in_array( 'annual', (array) $own['billing_cycles'], true ),
+			'vat'      => $vat > 0 ? rtrim( rtrim( number_format( $vat, 2, '.', '' ), '0' ), '.' ) : '',
+		);
+	}
+
+	/**
+	 * The Keepz plans whose month was not paid, keyed by subscription id.
+	 *
+	 * @return array<string, array> {state: past_due|cancelled, plan_id, amount, currency, next_attempt_at, last_warning, attempts_left, card_last4, card_usable}
+	 */
+	public function unpaid() {
+		$result = $this->request( 'GET', '/unpaid' );
+		$items  = array();
+		foreach ( $result['ok'] && isset( $result['data']['items'] ) ? (array) $result['data']['items'] : array() as $item ) {
+			if ( isset( $item['subscription_id'] ) ) {
+				$items[ (string) $item['subscription_id'] ] = $item;
+			}
+		}
+
+		return $items;
+	}
+
+	/**
 	 * The live plan of each product the store has, keyed by family.
 	 *
 	 * @param array $subscriptions What subscriptions() answered.
@@ -81,7 +118,7 @@ class Quissly_Store_Billing {
 			'billing_cycle' => 'annual' === $billing_cycle ? 'annual' : 'monthly',
 		);
 		if ( (float) $auto_topup_max > 0 ) {
-			// Asked before the card form opens: Paddle's form cannot carry it.
+			// Asked before the payment page opens: it cannot carry it.
 			$body['auto_topup_max_usd'] = round( (float) $auto_topup_max, 2 );
 		}
 		$result = $this->request( 'POST', '/checkout', $body );
@@ -129,7 +166,9 @@ class Quissly_Store_Billing {
 	 *
 	 * Ops: invoice_pdf (GET, id is the invoice), change_preview / change {plan_id},
 	 * topup_preview / topup {idempotency_key}, cancel, resume, abort, payment_method,
-	 * auto_topup {max_usd}, refund_preview, refund, refund_claim {reason}.
+	 * auto_topup {max_usd}, refund_preview, refund, refund_claim {reason}, and for a Keepz month
+	 * that was not paid pay_unpaid / restart. With pay_links, change and topup may answer a
+	 * pay_url to open: Keepz charges on its own page.
 	 *
 	 * @param string $op   Operation.
 	 * @param string $id   Subscription id (invoice id for invoice_pdf).
@@ -151,6 +190,8 @@ class Quissly_Store_Billing {
 			'refund_preview' => array( 'POST', '/subscriptions/%s/refund/preview' ),
 			'refund'         => array( 'POST', '/subscriptions/%s/refund' ),
 			'refund_claim'   => array( 'POST', '/subscriptions/%s/refund-claim' ),
+			'pay_unpaid'     => array( 'POST', '/subscriptions/%s/pay' ),
+			'restart'        => array( 'POST', '/subscriptions/%s/restart' ),
 		);
 		if ( ! isset( $routes[ $op ] ) || ! preg_match( '/^[0-9a-fA-F-]{36}$/', (string) $id ) ) {
 			return array( 'ok' => false, 'data' => array(), 'message' => $this->message( 0, '' ) );
@@ -160,7 +201,8 @@ class Quissly_Store_Billing {
 		$data   = $result['data'];
 		$url    = isset( $data['url'] ) ? (string) $data['url'] : ( isset( $data['pay_url'] ) ? (string) $data['pay_url'] : '' );
 		// A link opened in the merchant's browser must be a real https page.
-		if ( $result['ok'] && in_array( $op, array( 'invoice_pdf', 'payment_method' ), true ) && 0 !== strpos( $url, 'https://' ) ) {
+		$opens = in_array( $op, array( 'invoice_pdf', 'payment_method' ), true ) || ( isset( $data['kind'] ) && 'pay' === $data['kind'] );
+		if ( $result['ok'] && $opens && 0 !== strpos( $url, 'https://' ) ) {
 			return array( 'ok' => false, 'data' => array(), 'message' => $this->message( 0, '' ) );
 		}
 

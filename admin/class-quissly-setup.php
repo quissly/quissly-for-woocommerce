@@ -655,13 +655,14 @@ class Quissly_Setup {
 		$live           = null === $subscriptions ? array() : $billing->live_plans( $subscriptions );
 		$currency       = isset( $plans['currency'] ) ? (string) $plans['currency'] : 'USD';
 		$trial_days     = isset( $plans['trial_days'] ) ? (int) $plans['trial_days'] : 0;
-		$open           = ! empty( $plans['billing_open'] );
+		$terms          = Quissly_Store_Billing::terms( $plans, $subscriptions );
+		$open           = $terms['open'];
 
 		$families = array( 'qsearch' => array(), 'qchat' => array() );
 		foreach ( $plans['plans'] as $plan ) {
 			$family = isset( $plan['family'] ) ? (string) $plan['family'] : '';
 			if ( isset( $families[ $family ] ) ) {
-				$families[ $family ][] = $this->card( $plan, $currency, $trial_days, $open, $trial_eligible );
+				$families[ $family ][] = $this->card( $plan, $currency, $trial_days, $open, $trial_eligible, $terms['vat'] );
 			}
 		}
 		foreach ( $families as $family => $cards ) {
@@ -687,7 +688,8 @@ class Quissly_Setup {
 			'billing_open' => $open,
 			'families'     => $families,
 			'current'      => $current,
-			'discount_pct' => isset( $plans['plans'][0]['annual_discount_pct'] ) ? (int) $plans['plans'][0]['annual_discount_pct'] : 0,
+			'annual'       => $terms['annual'],
+			'discount_pct' => $terms['annual'] && isset( $plans['plans'][0]['annual_discount_pct'] ) ? (int) $plans['plans'][0]['annual_discount_pct'] : 0,
 		);
 	}
 
@@ -699,9 +701,10 @@ class Quissly_Setup {
 	 * @param int    $trial_days     Trial length.
 	 * @param bool   $open           Whether paid plans are on sale.
 	 * @param array  $trial_eligible Per-family trial eligibility.
+	 * @param string $vat            VAT added to every price, in percent; '' for none.
 	 * @return array
 	 */
-	protected function card( array $plan, $currency, $trial_days, $open, array $trial_eligible ) {
+	protected function card( array $plan, $currency, $trial_days, $open, array $trial_eligible, $vat = '' ) {
 		$family     = (string) $plan['family'];
 		$name       = $this->plan_name( $family, isset( $plan['tier'] ) ? (string) $plan['tier'] : '' );
 		$free       = ! empty( $plan['is_free'] );
@@ -726,6 +729,10 @@ class Quissly_Setup {
 			? array( sprintf( __( '%1$s per %2$s', 'quissly-for-woocommerce' ), $this->money( (float) $extra['price'], $currency ), number_format_i18n( (int) $extra['requests'] ) ), __( 'extra requests', 'quissly-for-woocommerce' ) )
 			: array( __( 'None', 'quissly-for-woocommerce' ), __( 'extra requests', 'quissly-for-woocommerce' ) );
 
+		$billed    = '' !== $vat
+			/* translators: %s: VAT percentage. */
+			? sprintf( __( 'billed monthly, plus %s%% VAT', 'quissly-for-woocommerce' ), $vat )
+			: __( 'billed monthly', 'quissly-for-woocommerce' );
 		$free_note = __( 'Free forever - no card', 'quissly-for-woocommerce' );
 		/* translators: %s: plan name. */
 		$free_line = sprintf( __( '%s · free', 'quissly-for-woocommerce' ), $name );
@@ -740,7 +747,7 @@ class Quissly_Setup {
 			'monthly'      => $month_text,
 			'annual_month' => $year_month,
 			/* translators: %d: trial length in days. */
-			'monthly_note' => $free ? $free_note : ( $trial ? sprintf( __( '%d-day free trial', 'quissly-for-woocommerce' ), $trial_days ) : __( 'billed monthly', 'quissly-for-woocommerce' ) ),
+			'monthly_note' => $free ? $free_note : ( $trial ? sprintf( __( '%d-day free trial', 'quissly-for-woocommerce' ), $trial_days ) : $billed ),
 			/* translators: %s: yearly price. */
 			'annual_note'  => $free ? $free_note : sprintf( __( 'billed %s yearly', 'quissly-for-woocommerce' ), $this->money( $annual, $currency ) ),
 			'saving'       => ( $free || $saving <= 0 ) ? '' : $this->money( (float) $saving, $currency ),
@@ -750,8 +757,8 @@ class Quissly_Setup {
 			'trial_label'  => $free ? __( 'Free plan', 'quissly-for-woocommerce' ) : ( $trial ? sprintf( __( '%d days', 'quissly-for-woocommerce' ), $trial_days ) : '—' ),
 			/* translators: %s: plan name. */
 			'cta'          => $free ? __( 'Start the free plan', 'quissly-for-woocommerce' ) : sprintf( __( 'Continue with %s', 'quissly-for-woocommerce' ), $name ),
-			/* translators: 1: plan name, 2: monthly price. */
-			'note_monthly' => $free ? $free_line : sprintf( __( '%1$s · %2$s/mo · billed monthly', 'quissly-for-woocommerce' ), $name, $month_text ),
+			/* translators: 1: plan name, 2: monthly price, 3: "billed monthly". */
+			'note_monthly' => $free ? $free_line : sprintf( __( '%1$s · %2$s/mo · %3$s', 'quissly-for-woocommerce' ), $name, $month_text, $billed ),
 			/* translators: 1: plan name, 2: monthly price on a yearly plan. */
 			'note_annual'  => $free ? $free_line : sprintf( __( '%1$s · %2$s/mo · billed yearly', 'quissly-for-woocommerce' ), $name, $year_month ),
 			'sort'         => $monthly,
