@@ -34,7 +34,7 @@ class Quissly_Setup {
 	const OPT_SERVICES = 'quissly_setup_services';
 	/**
 	 * A paid plan the merchant chose to pay by manual invoice: {plan_id, plan, family, cycle, at}.
-	 * Quissly's store billing API has no invoice option, so its team is told in Slack
+	 * Quissly's store billing API has no invoice option, so its team is told
 	 * (Quissly_Install_Notice::invoice()) and switches the plan on by hand; recorded here and in the
 	 * sync log, and the plan step goes straight on to Go live, with no payment page.
 	 */
@@ -500,7 +500,7 @@ class Quissly_Setup {
 		update_option( Quissly_Wizard::OPT_COMPLETE, true, false );
 		// Search is switched on: one search says whether Quissly answers it, so "Search status"
 		// does not say Active for a store whose searches Quissly refuses (no plan it knows of -
-		// a plan chosen for manual invoice; found testing the CS-Cart add-on, 2026-10-19).
+		// a plan chosen for manual invoice).
 		$probe = Quissly_Settings::get( 'quissly_enable_search' ) ? Quissly_Connection::probe() : null;
 		if ( null !== $probe && Quissly_Refusal::is_refusal( $probe['code'] ) ) {
 			Quissly_Sync_Log::log( sprintf( 'Quissly Setup finished, but Quissly refused the first search (HTTP %d).', (int) $probe['code'] ) );

@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.2
-Stable tag: 1.0.30
+Stable tag: 1.0.31
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -121,6 +121,9 @@ When a shopper uses your theme's filters (category, price, attributes), WooComme
 Switch Search off in Quissly > Configuration > Features: WooCommerce's own search answers at once and nothing is lost. Deactivating the plugin does the same.
 
 == Changelog ==
+
+= 1.0.31 =
+* Switching Shopping activity off now also deletes the shoppers' events still waiting for another try.
 
 = 1.0.30 =
 * Paid plans can be paid by manual invoice, agreed with Quissly first. Card payments, where Quissly offers them, go through Keepz.

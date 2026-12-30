@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * The first activation on a store is told to Quissly (POST /v2beta/integrations/lifecycle), which
- * posts it in its team's Slack. It carries the store's address, name and contact email, the email
+ * tells its team. It carries the store's address, name and contact email, the email
  * of the admin who activated the plugin, and versions. It is sent before the store is connected,
  * so with Quissly's integrations token, which is not a secret, and no store key.
  *

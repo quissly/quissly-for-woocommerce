@@ -16,8 +16,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  * MAX_ROWS (older windows go first; a dropped visitor simply starts counting again).
  *
  * STORE_LIMITS is the store-wide limit per endpoint, on top of each endpoint's per-visitor limit: many
- * addresses together still cannot write or spend more than this (the CS-Cart add-on's numbers, after a
- * client's review, 2026-11-03). A missing table (an update before quissly_after_update() created it)
+ * addresses together still cannot write or spend more than this (the numbers every
+ * Quissly plugin uses). A missing table (an update before quissly_after_update() created it)
  * never refuses a shopper.
  */
 final class Quissly_Rate_Limiter {

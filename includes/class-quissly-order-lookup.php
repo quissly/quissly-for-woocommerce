@@ -157,7 +157,7 @@ class Quissly_Order_Lookup {
 	}
 
 	/**
-	 * Whether the shopper's email or phone is the order's own. PURE - the middleware's rule for Shopify:
+	 * Whether the shopper's email or phone is the order's own. PURE - the Shopify app's rule:
 	 * an email is equal (any case); a phone's digits (at least MIN_PHONE) are the end of the other's
 	 * ("+995 555 12 34 56" = "555123456").
 	 *

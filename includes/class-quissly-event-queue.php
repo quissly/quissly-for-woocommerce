@@ -180,6 +180,20 @@ final class Quissly_Event_Queue {
 	}
 
 	/**
+	 * Drop every shopper's event, those waiting for another try too; the store's own stay.
+	 *
+	 * @return int Rows removed.
+	 */
+	public static function clear_shoppers() {
+		global $wpdb;
+		$table = self::table_name();
+		// As add() encodes it; a quote inside a shopper's words is escaped, so they cannot match.
+		$like = '%' . $wpdb->esc_like( '"source":"' . Quissly_Event_Body::SOURCE_STORE . '"' ) . '%';
+
+		return (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE body NOT LIKE %s", $like ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	}
+
+	/**
 	 * Keep at most $keep events, dropping the oldest (bounds the table while Quissly cannot be
 	 * reached on a busy store).
 	 *

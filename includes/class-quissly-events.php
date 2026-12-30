@@ -335,6 +335,9 @@ final class Quissly_Events {
 		}
 		// "Shopping activity" off: shoppers' events are dropped, the store's own still go.
 		$shoppers = self::enabled();
+		if ( ! $shoppers ) {
+			$counts['dropped'] += Quissly_Event_Queue::clear_shoppers();
+		}
 		$counts['dropped'] += Quissly_Event_Queue::clear( $now - Quissly_Event_Outcome::MAX_AGE_SECONDS );
 		$counts['dropped'] += Quissly_Event_Queue::trim( self::KEEP );
 
