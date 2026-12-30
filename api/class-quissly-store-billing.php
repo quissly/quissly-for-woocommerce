@@ -10,7 +10,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Client for Quissly's store billing API, on the console host. `GET /plans` is public; every other route
+ * Client for Quissly's store billing API, on the console host. `GET /plans` is public, and with the store's key lists what that store may buy (its custom plans); every other route
  * takes the store's API key in `X-Store-Api-Key` - the key Connect stored, sent from this
  * server only and never to the browser. Paid plans are sold only while Quissly's billing is
  * open (`billing_open`, otherwise a 403); the Free plan and reading the store's own plans
@@ -25,12 +25,13 @@ class Quissly_Store_Billing {
 	const LIVE_STATUSES = array( 'trial', 'active', 'past_due' );
 
 	/**
-	 * Every plan a store can buy, or null when Quissly could not be reached.
+	 * Every plan this store can buy, or null when Quissly could not be reached. The key goes along
+	 * when there is one: a store Quissly made custom plans for is listed those instead.
 	 *
 	 * @return array|null {billing_open, currency, trial_days, plans[]}
 	 */
 	public function plans() {
-		$result = $this->request( 'GET', '/plans', null, false );
+		$result = $this->request( 'GET', '/plans', null, '' !== (string) Quissly_Settings::get( 'quissly_token' ) );
 
 		return ( $result['ok'] && isset( $result['data']['plans'] ) && is_array( $result['data']['plans'] ) ) ? $result['data'] : null;
 	}

@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.2
-Stable tag: 1.0.28
+Stable tag: 1.0.29
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -54,6 +54,11 @@ paid orders - an order counts once it reaches Processing or Completed - are sent
 for the analytics in the Quissly Admin Panel: product ids, quantities, prices and order
 totals with the visitor id above - never a name, email address, postal address or IP address. Nothing is recorded for a visitor who has not consented to
 statistics cookies (WP Consent API).
+
+When the plugin is first activated on a store, Quissly is told so once: the store's address, name
+and contact email, the email of the admin who activated it, the plugin's, WooCommerce's and PHP's
+versions, and the store's country and language. An update sends nothing. Deactivating and
+deleting the plugin are told the same way.
 
 Quissly Setup creates your Quissly account for you - nothing to copy or paste. The plugin is free
 and GPL-licensed; Quissly the service is the paid product (the free search plan starts at once).
@@ -114,6 +119,10 @@ When a shopper uses your theme's filters (category, price, attributes), WooComme
 Switch Search off in Quissly > Configuration > Features: WooCommerce's own search answers at once and nothing is lost. Deactivating the plugin does the same.
 
 == Changelog ==
+
+= 1.0.29 =
+* Billing shows a plan Quissly made for your store under its own name.
+* The plugin tells Quissly once when it is installed, turned off or removed: the store's address, name and contact email, the email of the admin who did it, its country and language, and versions (see Privacy).
 
 = 1.0.28 =
 * Billing and Quissly Setup work with Keepz as well as Paddle, whichever your store pays through: monthly plans with the VAT shown, plan changes and extra requests paid on Keepz's page, and an unpaid month you can pay from Billing.

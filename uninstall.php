@@ -23,4 +23,17 @@ if ( ! defined( 'QUISSLY_PLUGIN_DIR' ) ) {
 
 require_once QUISSLY_PLUGIN_DIR . 'includes/class-quissly-uninstall.php';
 
+// Quissly is told the plugin was deleted: read before the data goes, sent after.
+if ( ! defined( 'QUISSLY_VERSION' ) ) {
+	$quissly_header = get_file_data( QUISSLY_PLUGIN_DIR . 'quissly-for-woocommerce.php', array( 'version' => 'Version' ) );
+	define( 'QUISSLY_VERSION', (string) $quissly_header['version'] );
+}
+require_once QUISSLY_PLUGIN_DIR . 'includes/class-quissly-install-notice.php';
+$quissly_goodbye = Quissly_Install_Notice::goodbye( Quissly_Install_Notice::REMOVED );
+
 Quissly_Uninstall::run( (bool) get_option( 'quissly_preserve_on_uninstall', false ) );
+// Also when the configuration is kept: the next installation is a new one.
+delete_option( 'quissly_installed_version' );
+delete_option( Quissly_Install_Notice::OPTION );
+
+Quissly_Install_Notice::post( $quissly_goodbye );

@@ -198,8 +198,12 @@ $quissly_store_name = Quissly_Setup_Input::suggestName( Quissly_Wizard::store_di
 				<?php /* Each option says what it adds, so nobody has to know what QSearch or QChat is. */ ?>
 				<p class="q-listhead" id="q-want"><?php esc_html_e( 'What do you want on your store?', 'quissly-for-woocommerce' ); ?></p>
 				<div class="q-tabs q-tabs--choices" role="tablist" aria-labelledby="q-want">
+					<?php if ( isset( $plans['families']['qsearch'] ) ) : ?>
 					<button type="button" role="tab" data-q-tab="qsearch" aria-selected="true"><strong><?php esc_html_e( 'Search', 'quissly-for-woocommerce' ); ?></strong><small><?php esc_html_e( 'A smarter search bar', 'quissly-for-woocommerce' ); ?></small></button>
+					<?php endif; ?>
+					<?php if ( isset( $plans['families']['qchat'] ) ) : ?>
 					<button type="button" role="tab" data-q-tab="qchat" aria-selected="false"><strong><?php esc_html_e( 'Chat', 'quissly-for-woocommerce' ); ?></strong><small><?php esc_html_e( 'An AI shopping assistant', 'quissly-for-woocommerce' ); ?></small></button>
+					<?php endif; ?>
 				</div>
 				<div data-q-plan-picker>
 					<?php foreach ( $plans['families'] as $quissly_family => $quissly_cards ) : ?>
@@ -281,7 +285,9 @@ $quissly_store_name = Quissly_Setup_Input::suggestName( Quissly_Wizard::store_di
 				</div>
 				<div class="q-compare-row">
 					<button type="button" class="q-btn q-btn--quiet q-btn--small" data-q-compare><?php esc_html_e( 'Compare all features', 'quissly-for-woocommerce' ); ?></button>
+					<?php if ( in_array( true, array_column( array_merge( array(), ...array_values( $plans['families'] ) ), 'popular' ), true ) ) : ?>
 					<span class="q-compare-row__note"><?php esc_html_e( 'Not sure? Growth is our most popular plan, and you can change anytime.', 'quissly-for-woocommerce' ); ?></span>
+					<?php endif; ?>
 				</div>
 				<div class="q-notice" data-q-pay hidden>
 					<?php esc_html_e( 'Finish the payment in the tab that opened. This page moves on by itself once Quissly has it.', 'quissly-for-woocommerce' ); ?>

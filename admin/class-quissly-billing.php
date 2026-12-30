@@ -545,11 +545,23 @@ class Quissly_Billing extends Quissly_Setup {
 				}
 			);
 			$plan                = isset( $live[ $family ] ) ? $this->live_plan( $live[ $family ], $cards, $currency, $terms, $unpaid ) : null;
+			$ended               = null === $plan ? $this->ended_banners( $family, $cards, $unpaid ) : array();
+			// Custom plans may cover one product only: the other has nothing to offer.
+			if ( null === $plan && array() === $family_cards && array() === $ended ) {
+				continue;
+			}
+			$pickable            = array_filter(
+				$family_cards,
+				static function ( $c ) use ( $plan ) {
+					return null === $plan || ( $c['id'] !== $plan['plan_id'] && ( ! $c['free'] || $plan['can_upgrade_free'] ) );
+				}
+			);
 			$families[ $family ] = array(
 				'label' => 'qchat' === $family ? __( 'Chat', 'quissly-for-woocommerce' ) : __( 'Search', 'quissly-for-woocommerce' ),
 				'cards' => $family_cards,
 				'plan'  => $plan,
-				'ended' => null === $plan ? $this->ended_banners( $family, $cards, $unpaid ) : array(),
+				'ended' => $ended,
+				'pick'  => array() !== $pickable,
 			);
 			if ( null === $plan ) {
 				continue;
@@ -880,7 +892,7 @@ class Quissly_Billing extends Quissly_Setup {
 
 		return array(
 			'id'               => $id,
-			'name'             => null !== $card ? $card['name'] : $this->plan_name( isset( $row['plan']['family'] ) ? (string) $row['plan']['family'] : '', isset( $row['plan']['tier'] ) ? (string) $row['plan']['tier'] : '' ),
+			'name'             => null !== $card ? $card['name'] : $this->plan_name( isset( $row['plan']['family'] ) ? (string) $row['plan']['family'] : '', isset( $row['plan']['tier'] ) ? (string) $row['plan']['tier'] : '', isset( $row['plan']['name'] ) ? (string) $row['plan']['name'] : '' ),
 			'plan_id'          => $plan_id,
 			'status_label'     => isset( $labels[ $status ] ) ? $labels[ $status ] : ucfirst( $status ),
 			'chip'             => isset( $chips[ $status ] ) ? $chips[ $status ] : 'failed',

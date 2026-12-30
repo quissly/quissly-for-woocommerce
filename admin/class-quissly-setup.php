@@ -429,7 +429,7 @@ class Quissly_Setup {
 				wp_send_json( array( 'ok' => false, 'message' => __( 'Choose a plan to continue.', 'quissly-for-woocommerce' ) ) );
 			}
 			$family = (string) $plan['family'];
-			$name   = $this->plan_name( $family, isset( $plan['tier'] ) ? (string) $plan['tier'] : '' );
+			$name   = $this->plan_name( $family, isset( $plan['tier'] ) ? (string) $plan['tier'] : '', isset( $plan['name'] ) ? (string) $plan['name'] : '' );
 			update_option(
 				self::OPT_INVOICE,
 				array( 'plan_id' => $plan_id, 'plan' => $name, 'family' => $family, 'cycle' => $cycle, 'at' => time() ),
@@ -674,11 +674,13 @@ class Quissly_Setup {
 			);
 			$families[ $family ] = $cards;
 		}
+		// Custom plans may cover one product only: the other has nothing to offer.
+		$families = array_filter( $families );
 
 		$current = null;
 		foreach ( $live as $row ) {
 			$current = array(
-				'name'   => $this->plan_name( (string) $row['plan']['family'], isset( $row['plan']['tier'] ) ? (string) $row['plan']['tier'] : '' ),
+				'name'   => $this->plan_name( (string) $row['plan']['family'], isset( $row['plan']['tier'] ) ? (string) $row['plan']['tier'] : '', isset( $row['plan']['name'] ) ? (string) $row['plan']['name'] : '' ),
 				'status' => (string) $row['subscription']['status'],
 			);
 			break;
@@ -706,7 +708,7 @@ class Quissly_Setup {
 	 */
 	protected function card( array $plan, $currency, $trial_days, $open, array $trial_eligible, $vat = '' ) {
 		$family     = (string) $plan['family'];
-		$name       = $this->plan_name( $family, isset( $plan['tier'] ) ? (string) $plan['tier'] : '' );
+		$name       = $this->plan_name( $family, isset( $plan['tier'] ) ? (string) $plan['tier'] : '', isset( $plan['name'] ) ? (string) $plan['name'] : '' );
 		$free       = ! empty( $plan['is_free'] );
 		$monthly    = (float) ( isset( $plan['price_monthly'] ) ? $plan['price_monthly'] : 0 );
 		$annual     = (float) ( isset( $plan['price_annual'] ) ? $plan['price_annual'] : 0 );
@@ -791,13 +793,14 @@ class Quissly_Setup {
 	}
 
 	/**
-	 * "QSearch Growth", from the plan's family and tier.
+	 * "QSearch Growth", from the plan's family and tier; a custom plan by the name Quissly gave it.
 	 *
 	 * @param string $family qsearch|qchat.
 	 * @param string $tier   Tier slug.
+	 * @param string $name   A custom plan's own name, '' for none.
 	 * @return string
 	 */
-	protected function plan_name( $family, $tier ) {
+	protected function plan_name( $family, $tier, $name = '' ) {
 		$families = array( 'qsearch' => 'QSearch', 'qchat' => 'QChat' );
 		$tiers    = array(
 			'free'    => __( 'Free', 'quissly-for-woocommerce' ),
@@ -807,7 +810,7 @@ class Quissly_Setup {
 			'scale'   => __( 'Scale', 'quissly-for-woocommerce' ),
 		);
 
-		return trim( ( isset( $families[ $family ] ) ? $families[ $family ] : ucfirst( $family ) ) . ' ' . ( isset( $tiers[ $tier ] ) ? $tiers[ $tier ] : ucfirst( $tier ) ) );
+		return trim( ( isset( $families[ $family ] ) ? $families[ $family ] : ucfirst( $family ) ) . ' ' . ( '' !== $name ? $name : ( isset( $tiers[ $tier ] ) ? $tiers[ $tier ] : ucfirst( $tier ) ) ) );
 	}
 
 	/**

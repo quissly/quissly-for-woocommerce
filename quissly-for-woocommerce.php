@@ -3,7 +3,7 @@
  * Plugin Name:       Quissly for WooCommerce
  * Plugin URI:        https://quissly.com/woocommerce
  * Description:        Replace native WooCommerce search with Quissly AI product discovery: semantic search, voice & image search, autocomplete, and the QChat assistant. Works with WooCommerce 8.0+, WordPress 6.5+ and PHP 7.4+.
- * Version:           1.0.28
+ * Version:           1.0.29
  * Author:            Quissly
  * Author URI:        https://quissly.com
  * Requires at least: 6.5
@@ -24,7 +24,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'QUISSLY_VERSION', '1.0.28' );
+define( 'QUISSLY_VERSION', '1.0.29' );
 define( 'QUISSLY_PLUGIN_FILE', __FILE__ );
 define( 'QUISSLY_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'QUISSLY_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -66,7 +66,23 @@ function quissly_activate() {
 	Quissly_Rate_Limiter::create_table();
 	update_option( 'quissly_installed_version', QUISSLY_VERSION, false );
 }
-register_activation_hook( __FILE__, 'quissly_activate' );
+/**
+ * The activation hook: on a store that never ran the plugin, Quissly is told it was installed
+ * (Quissly_Install_Notice). quissly_after_update() calls quissly_activate() itself, so an update never does.
+ */
+function quissly_on_activation() {
+	$first = false === get_option( 'quissly_installed_version' );
+	quissly_activate();
+	if ( $first ) {
+		Quissly_Install_Notice::mark();
+	}
+}
+register_activation_hook( __FILE__, 'quissly_on_activation' );
+
+// Before the WooCommerce check: a store without WooCommerce active still installed the plugin.
+require_once QUISSLY_PLUGIN_DIR . 'includes/class-quissly-install-notice.php';
+Quissly_Install_Notice::register();
+register_deactivation_hook( __FILE__, array( 'Quissly_Install_Notice', 'turned_off' ) );
 
 /**
  * After an update: WordPress does not run the activation hook when a plugin updates, so

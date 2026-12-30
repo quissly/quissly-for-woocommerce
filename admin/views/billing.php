@@ -80,7 +80,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 						<?php endforeach; ?>
 
 						<div class="q-stack" data-q-actions>
-							<?php if ( null === $plan || $plan['can_change'] || $plan['can_upgrade_free'] ) : ?>
+							<?php if ( $item['pick'] && ( null === $plan || $plan['can_change'] || $plan['can_upgrade_free'] ) ) : ?>
 								<button type="button" class="q-button q-button--primary" data-q-open="<?php echo esc_attr( $family ); ?>">
 									<?php
 									if ( null === $plan ) {
