@@ -28,7 +28,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 				<?php endif; ?>
 				<?php if ( ! $view['billing_open'] ) : ?>
 					<div class="q-banner q-banner--warning">
-						<?php esc_html_e( 'Paid plans open soon. The free search plan is available now.', 'quissly-for-woocommerce' ); ?>
+						<?php
+						if ( 'keepz' === $view['provider'] ) {
+							esc_html_e( 'Paid plans open soon. The free search plan is available now.', 'quissly-for-woocommerce' );
+						} else {
+							/* translators: %s: Quissly's email address. */
+							echo esc_html( sprintf( __( 'Paid plans are paid by invoice. Write to %s and we will send it and switch the plan on. The free search plan is available now.', 'quissly-for-woocommerce' ), Quissly_Billing::CONTACT ) );
+						}
+						?>
 					</div>
 				<?php endif; ?>
 
@@ -368,7 +375,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 				$paid = array_filter(
 					array_column( $view['families'], 'plan' ),
 					static function ( $p ) {
-						return $p && ( $p['can_card'] || $p['pays_on_page'] );
+						return $p && $p['pays_on_page'];
 					}
 				);
 				?>
@@ -379,7 +386,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 						if ( 'keepz' === $view['provider'] ) {
 							esc_html_e( 'Payments are processed by Keepz. Your card is never stored here.', 'quissly-for-woocommerce' );
 						} else {
-							esc_html_e( 'Payments are processed by Paddle, Quissly\'s merchant of record. Your card is never stored here.', 'quissly-for-woocommerce' );
+							/* translators: %s: Quissly's email address. */
+							echo esc_html( sprintf( __( 'Paid plans are paid by invoice. Write to %s to agree one.', 'quissly-for-woocommerce' ), Quissly_Billing::CONTACT ) );
 						}
 						?>
 					</p>
@@ -390,20 +398,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 									<div class="q-list__main">
 										<span class="q-list__label"><?php echo esc_html( $paid_plan['name'] ); ?></span>
 										<span class="q-list__note">
-											<?php
-											if ( $paid_plan['can_card'] ) {
-												esc_html_e( 'Card on file with Paddle', 'quissly-for-woocommerce' );
-											} else {
-												esc_html_e( 'Paid by card through Keepz. To use another card, cancel the plan and choose it again when the paid month ends.', 'quissly-for-woocommerce' );
-											}
-											?>
+											<?php esc_html_e( 'Paid by card through Keepz. To use another card, cancel the plan and choose it again when the paid month ends.', 'quissly-for-woocommerce' ); ?>
 										</span>
 									</div>
-									<?php if ( $paid_plan['can_card'] ) : ?>
-										<div class="q-list__aside">
-											<button type="button" class="q-button" data-q-op="payment_method" data-id="<?php echo esc_attr( $paid_plan['id'] ); ?>"><?php esc_html_e( 'Update card', 'quissly-for-woocommerce' ); ?></button>
-										</div>
-									<?php endif; ?>
 								</div>
 							<?php endforeach; ?>
 						</div>

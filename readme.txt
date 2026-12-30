@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 8.0
 WC tested up to: 11.2
-Stable tag: 1.0.29
+Stable tag: 1.0.30
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -62,6 +62,8 @@ deleting the plugin are told the same way.
 
 Quissly Setup creates your Quissly account for you - nothing to copy or paste. The plugin is free
 and GPL-licensed; Quissly the service is the paid product (the free search plan starts at once).
+
+When you choose to pay a plan by manual invoice in Quissly Setup, Quissly is sent your store's address, name and contact email, your own email, its country, language and versions, and the plan and its price, so that its team can send the invoice and switch the plan on.
 
 == Installation ==
 
@@ -119,6 +121,9 @@ When a shopper uses your theme's filters (category, price, attributes), WooComme
 Switch Search off in Quissly > Configuration > Features: WooCommerce's own search answers at once and nothing is lost. Deactivating the plugin does the same.
 
 == Changelog ==
+
+= 1.0.30 =
+* Paid plans can be paid by manual invoice, agreed with Quissly first. Card payments, where Quissly offers them, go through Keepz.
 
 = 1.0.29 =
 * Billing shows a plan Quissly made for your store under its own name.

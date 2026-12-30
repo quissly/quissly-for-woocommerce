@@ -34,8 +34,9 @@ class Quissly_Setup {
 	const OPT_SERVICES = 'quissly_setup_services';
 	/**
 	 * A paid plan the merchant chose to pay by manual invoice: {plan_id, plan, family, cycle, at}.
-	 * Quissly's store billing API has no invoice option yet, so it is recorded here (and in the
-	 * sync log) and the plan step goes straight on to Go live, with no payment page.
+	 * Quissly's store billing API has no invoice option, so its team is told in Slack
+	 * (Quissly_Install_Notice::invoice()) and switches the plan on by hand; recorded here and in the
+	 * sync log, and the plan step goes straight on to Go live, with no payment page.
 	 */
 	const OPT_INVOICE = 'quissly_setup_invoice';
 
@@ -436,6 +437,11 @@ class Quissly_Setup {
 				false
 			);
 			self::choose_services( array( $family ) );
+			$currency = isset( $plans['currency'] ) ? (string) $plans['currency'] : 'USD';
+			Quissly_Install_Notice::invoice(
+				$name,
+				$this->money( (float) ( $plan[ 'annual' === $cycle ? 'price_annual' : 'price_monthly' ] ?? 0 ), $currency ) . ( 'annual' === $cycle ? ' / year' : ' / month' )
+			);
 			Quissly_Sync_Log::log( sprintf( 'Plan chosen for manual invoice: %s, billed %s.', $name, $cycle ) );
 			wp_send_json( array( 'ok' => true, 'kind' => 'invoice' ) );
 		}
@@ -656,13 +662,14 @@ class Quissly_Setup {
 		$currency       = isset( $plans['currency'] ) ? (string) $plans['currency'] : 'USD';
 		$trial_days     = isset( $plans['trial_days'] ) ? (int) $plans['trial_days'] : 0;
 		$terms          = Quissly_Store_Billing::terms( $plans, $subscriptions );
-		$open           = $terms['open'];
+		// A trial starts at a card checkout; an invoiced plan is switched on by hand, so none is promised.
+		$trial_days = $terms['open'] ? $trial_days : 0;
 
 		$families = array( 'qsearch' => array(), 'qchat' => array() );
 		foreach ( $plans['plans'] as $plan ) {
 			$family = isset( $plan['family'] ) ? (string) $plan['family'] : '';
 			if ( isset( $families[ $family ] ) ) {
-				$families[ $family ][] = $this->card( $plan, $currency, $trial_days, $open, $trial_eligible, $terms['vat'] );
+				$families[ $family ][] = $this->card( $plan, $currency, $trial_days, true, $trial_eligible, $terms['vat'] ); // Any plan can be paid by invoice.
 			}
 		}
 		foreach ( $families as $family => $cards ) {
@@ -687,7 +694,7 @@ class Quissly_Setup {
 		}
 
 		return array(
-			'billing_open' => $open,
+			'card'         => $terms['open'],
 			'families'     => $families,
 			'current'      => $current,
 			'annual'       => $terms['annual'],

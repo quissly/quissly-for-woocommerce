@@ -48,20 +48,21 @@ class Quissly_Store_Billing {
 	}
 
 	/**
-	 * How this store buys, from the two answers above. A backend older than Keepz sends none of
-	 * the store's own fields: that is Paddle, monthly or yearly.
+	 * How this store buys, from the two answers above. Cards are taken by Keepz only, for the
+	 * stores Quissly put on it; every other store pays by invoice (Setup's Manual invoice).
 	 *
 	 * @param array      $plans         What plans() answered.
 	 * @param array|null $subscriptions What subscriptions() answered.
-	 * @return array{provider:string,open:bool,annual:bool,vat:string} vat: the percent Keepz adds to every price, '' for none.
+	 * @return array{provider:string,open:bool,annual:bool,vat:string} provider: 'keepz' or ''. open: a card can be paid with now. vat: the percent Keepz adds to every price, '' for none.
 	 */
 	public static function terms( array $plans, $subscriptions ) {
-		$own = is_array( $subscriptions ) ? $subscriptions : array();
-		$vat = isset( $own['vat_rate'] ) ? (float) $own['vat_rate'] * 100 : 0.0;
+		$own   = is_array( $subscriptions ) ? $subscriptions : array();
+		$keepz = isset( $own['provider'] ) && 'keepz' === $own['provider'];
+		$vat   = isset( $own['vat_rate'] ) ? (float) $own['vat_rate'] * 100 : 0.0;
 
 		return array(
-			'provider' => isset( $own['provider'] ) ? (string) $own['provider'] : 'paddle',
-			'open'     => ! empty( isset( $own['billing_open'] ) ? $own['billing_open'] : ( isset( $plans['billing_open'] ) ? $plans['billing_open'] : false ) ),
+			'provider' => $keepz ? 'keepz' : '',
+			'open'     => $keepz && ! empty( isset( $own['billing_open'] ) ? $own['billing_open'] : ( isset( $plans['billing_open'] ) ? $plans['billing_open'] : false ) ),
 			'annual'   => ! isset( $own['billing_cycles'] ) || in_array( 'annual', (array) $own['billing_cycles'], true ),
 			'vat'      => $vat > 0 ? rtrim( rtrim( number_format( $vat, 2, '.', '' ), '0' ), '.' ) : '',
 		);
@@ -166,7 +167,7 @@ class Quissly_Store_Billing {
 	 * One plan-management call on a subscription.
 	 *
 	 * Ops: invoice_pdf (GET, id is the invoice), change_preview / change {plan_id},
-	 * topup_preview / topup {idempotency_key}, cancel, resume, abort, payment_method,
+	 * topup_preview / topup {idempotency_key}, cancel, resume, abort,
 	 * auto_topup {max_usd}, refund_preview, refund, refund_claim {reason}, and for a Keepz month
 	 * that was not paid pay_unpaid / restart. With pay_links, change and topup may answer a
 	 * pay_url to open: Keepz charges on its own page.
@@ -186,7 +187,6 @@ class Quissly_Store_Billing {
 			'cancel'         => array( 'POST', '/subscriptions/%s/cancel' ),
 			'resume'         => array( 'POST', '/subscriptions/%s/resume' ),
 			'abort'          => array( 'POST', '/subscriptions/%s/abort-scheduled-change' ),
-			'payment_method' => array( 'POST', '/subscriptions/%s/payment-method' ),
 			'auto_topup'     => array( 'POST', '/subscriptions/%s/auto-topup' ),
 			'refund_preview' => array( 'POST', '/subscriptions/%s/refund/preview' ),
 			'refund'         => array( 'POST', '/subscriptions/%s/refund' ),
@@ -202,7 +202,7 @@ class Quissly_Store_Billing {
 		$data   = $result['data'];
 		$url    = isset( $data['url'] ) ? (string) $data['url'] : ( isset( $data['pay_url'] ) ? (string) $data['pay_url'] : '' );
 		// A link opened in the merchant's browser must be a real https page.
-		$opens = in_array( $op, array( 'invoice_pdf', 'payment_method' ), true ) || ( isset( $data['kind'] ) && 'pay' === $data['kind'] );
+		$opens = 'invoice_pdf' === $op || ( isset( $data['kind'] ) && 'pay' === $data['kind'] );
 		if ( $result['ok'] && $opens && 0 !== strpos( $url, 'https://' ) ) {
 			return array( 'ok' => false, 'data' => array(), 'message' => $this->message( 0, '' ) );
 		}

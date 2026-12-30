@@ -174,12 +174,14 @@ $quissly_store_name = Quissly_Setup_Input::suggestName( Quissly_Wizard::store_di
 							</button>
 						</div>
 						<?php endif; ?>
-						<?php /* How a paid plan is paid: an invoice (the default - no payment page) or a card on the payment provider's page. */ ?>
+						<?php /* How a paid plan is paid: an invoice (agreed with Quissly, no payment page) or, for a store on Keepz, a card on its page (then the default). */ ?>
 						<div class="q-pay-method">
 							<label for="q-pay-method"><?php esc_html_e( 'Payment', 'quissly-for-woocommerce' ); ?></label>
 							<select id="q-pay-method" data-q-pay-method>
-								<option value="invoice" selected><?php esc_html_e( 'Manual invoice', 'quissly-for-woocommerce' ); ?></option>
-								<option value="card"><?php esc_html_e( 'Credit card', 'quissly-for-woocommerce' ); ?></option>
+								<?php if ( $plans['card'] ) : ?>
+								<option value="card" selected><?php esc_html_e( 'Credit card', 'quissly-for-woocommerce' ); ?></option>
+								<?php endif; ?>
+								<option value="invoice"><?php esc_html_e( 'Manual invoice', 'quissly-for-woocommerce' ); ?></option>
 							</select>
 						</div>
 					</div>
@@ -192,9 +194,6 @@ $quissly_store_name = Quissly_Setup_Input::suggestName( Quissly_Wizard::store_di
 				<?php /* translators: %s: plan name. */ ?>
 				<div class="q-notice"><?php echo esc_html( sprintf( __( 'Your store is on %s. You can change plans any time in the Quissly Admin Panel.', 'quissly-for-woocommerce' ), $plans['current']['name'] ) ); ?></div>
 			<?php else : ?>
-				<?php if ( ! $plans['billing_open'] ) : ?>
-					<div class="q-notice q-notice--warn"><?php esc_html_e( 'Paid plans open soon. Start on the free plan now and upgrade any time.', 'quissly-for-woocommerce' ); ?></div>
-				<?php endif; ?>
 				<?php /* Each option says what it adds, so nobody has to know what QSearch or QChat is. */ ?>
 				<p class="q-listhead" id="q-want"><?php esc_html_e( 'What do you want on your store?', 'quissly-for-woocommerce' ); ?></p>
 				<div class="q-tabs q-tabs--choices" role="tablist" aria-labelledby="q-want">
@@ -288,6 +287,10 @@ $quissly_store_name = Quissly_Setup_Input::suggestName( Quissly_Wizard::store_di
 					<?php if ( in_array( true, array_column( array_merge( array(), ...array_values( $plans['families'] ) ), 'popular' ), true ) ) : ?>
 					<span class="q-compare-row__note"><?php esc_html_e( 'Not sure? Growth is our most popular plan, and you can change anytime.', 'quissly-for-woocommerce' ); ?></span>
 					<?php endif; ?>
+				</div>
+				<div class="q-notice q-notice--warn" data-q-invoice hidden>
+					<?php /* translators: %s: Quissly's email address, a link. */ ?>
+					<?php echo wp_kses( sprintf( __( 'Choose manual invoice only if you have already agreed it with Quissly. If not, write to %s first. The plan starts working once we switch it on.', 'quissly-for-woocommerce' ), '<a href="mailto:' . Quissly_Billing::CONTACT . '">' . Quissly_Billing::CONTACT . '</a>' ), array( 'a' => array( 'href' => true ) ), array( 'mailto' ) ); ?>
 				</div>
 				<div class="q-notice" data-q-pay hidden>
 					<?php esc_html_e( 'Finish the payment in the tab that opened. This page moves on by itself once Quissly has it.', 'quissly-for-woocommerce' ); ?>

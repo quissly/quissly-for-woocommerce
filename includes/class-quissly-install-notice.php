@@ -22,6 +22,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Turning the plugin off and deleting it are told the same way, once, with no second try. WordPress
  * does not run the deactivation hook when it updates a plugin.
  *
+ * The same address takes a request to pay a plan by invoice (invoice(), from Setup's plan step).
+ *
  * due(), after(), days() and body() are pure (unit-tested).
  */
 final class Quissly_Install_Notice {
@@ -32,9 +34,12 @@ final class Quissly_Install_Notice {
 	const INSTALLED  = 'installed';
 	const TURNED_OFF = 'turned_off';
 	const REMOVED    = 'removed';
+	const INVOICE    = 'invoice_requested';
 	/** {pending, tried_at, admin_email, installed_at} */
 	const OPTION = 'quissly_install_notice';
 	const RETRY  = HOUR_IN_SECONDS;
+	/** An invoice request Quissly has not taken yet: {plan, price, admin_email, tried_at} */
+	const OPTION_INVOICE = 'quissly_invoice_notice';
 
 	/** @var bool Whether this request deletes the plugin. */
 	private static $removed = false;
@@ -69,6 +74,15 @@ final class Quissly_Install_Notice {
 	public static function retry() {
 		if ( self::due( (array) get_option( self::OPTION, array() ), time() ) ) {
 			add_action( 'shutdown', array( __CLASS__, 'send' ) );
+		}
+		$invoice = (array) get_option( self::OPTION_INVOICE, array() );
+		if ( isset( $invoice['plan'] ) && self::due( array( 'pending' => true ) + $invoice, time() ) ) {
+			add_action(
+				'shutdown',
+				static function () use ( $invoice ) {
+					self::send_invoice( $invoice );
+				}
+			);
 		}
 	}
 
@@ -117,6 +131,35 @@ final class Quissly_Install_Notice {
 		self::$removed = self::REMOVED === $event;
 
 		return self::body( self::facts( self::admin_email() ), $event, self::days( (array) get_option( self::OPTION, array() ), time() ) );
+	}
+
+	/**
+	 * The merchant asks to pay a plan by invoice: Quissly's team sends it and switches the plan on
+	 * by hand, so they are told now, and again an hour later when this did not reach them.
+	 *
+	 * @param string $plan  The plan, e.g. "QSearch Growth".
+	 * @param string $price Its price in words, e.g. "$89 / month".
+	 */
+	public static function invoice( $plan, $price ) {
+		self::send_invoice( array( 'plan' => (string) $plan, 'price' => (string) $price, 'admin_email' => self::admin_email() ) );
+	}
+
+	/**
+	 * Send an invoice request; kept while Quissly has not taken it.
+	 *
+	 * @param array $request {plan, price, admin_email, tried_at}
+	 */
+	private static function send_invoice( array $request ) {
+		$request['tried_at'] = time();
+		update_option( self::OPTION_INVOICE, $request, false );
+		$body   = self::body( self::facts( (string) $request['admin_email'] ), self::INVOICE ) + array(
+			'plan'  => mb_substr( (string) $request['plan'], 0, 255 ),
+			'price' => mb_substr( (string) $request['price'], 0, 100 ),
+		);
+		$status = self::post( $body );
+		if ( ( $status >= 200 && $status < 300 ) || 422 === $status ) {
+			delete_option( self::OPTION_INVOICE );
+		}
 	}
 
 	/**
@@ -199,7 +242,7 @@ final class Quissly_Install_Notice {
 	 * The request's body: every fact as a string within Quissly's limits. PURE.
 	 *
 	 * @param array    $facts Name => value.
-	 * @param string   $event INSTALLED, TURNED_OFF or REMOVED.
+	 * @param string   $event INSTALLED, TURNED_OFF, REMOVED or INVOICE.
 	 * @param int|null $days  Days since the installation, when known.
 	 * @return array
 	 */

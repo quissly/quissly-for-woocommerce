@@ -35,5 +35,6 @@ Quissly_Uninstall::run( (bool) get_option( 'quissly_preserve_on_uninstall', fals
 // Also when the configuration is kept: the next installation is a new one.
 delete_option( 'quissly_installed_version' );
 delete_option( Quissly_Install_Notice::OPTION );
+delete_option( Quissly_Install_Notice::OPTION_INVOICE );
 
 Quissly_Install_Notice::post( $quissly_goodbye );
